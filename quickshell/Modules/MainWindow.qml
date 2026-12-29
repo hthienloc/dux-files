@@ -12,6 +12,7 @@ import qs.DCommon.FileBrowser
 import qs.Modules.Settings
 import "../DCommon/Common/WindowFit.js" as WindowFit
 import "../DCommon/Common/WindowLayout.js" as WindowLayout
+import "../Common/PreviewView.js" as PreviewView
 
 FloatingWindow {
     id: window
@@ -51,7 +52,7 @@ FloatingWindow {
     readonly property PaneActions paneActions: paneActions
     readonly property WindowSidebarHost sidebar: sidebarHost
     readonly property FilesTopbar topbar: topbar
-    readonly property PreviewOverlay preview: previewOverlay
+    readonly property QtObject preview: previewBridge
     readonly property FloatingWindowControls windowControls: windowControls
     readonly property string chromeLayout: WindowLayout.effective(SettingsData.windowLayout, SettingsData.windowTitleBars)
     readonly property var activePane: splitView && activePaneIndex === 1 && secondPane ? secondPane : primaryPane
@@ -1035,11 +1036,32 @@ FloatingWindow {
             panes: [window.activePane].concat(window.panes)
         }
 
-        PreviewOverlay {
-            id: previewOverlay
+        QtObject {
+            id: previewBridge
+
+            readonly property bool open: previewOverlayLoader.item?.open ?? false
+
+            function supports(target) {
+                return PreviewView.kindFor(target?.mime ?? "") !== "";
+            }
+
+            function present(target) {
+                if (!supports(target))
+                    return;
+                previewOverlayLoader.active = true;
+                previewOverlayLoader.item?.present(target);
+            }
+        }
+
+        Loader {
+            id: previewOverlayLoader
 
             anchors.fill: parent
-            onClosed: window.activePane.focusBody()
+            active: false
+            sourceComponent: PreviewOverlay {
+                anchors.fill: parent
+                onClosed: window.activePane.focusBody()
+            }
         }
     }
 

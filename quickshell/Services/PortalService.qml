@@ -3,14 +3,15 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import qs.Common
 import qs.Services
 
 Singleton {
     id: root
 
     // org.freedesktop.appearance color-scheme: 0 = no preference, 1 = prefer dark, 2 = prefer light
-    property int systemColorScheme: 0
-    property bool available: false
+    property int systemColorScheme: CacheData.systemColorScheme >= 0 ? CacheData.systemColorScheme : 0
+    property bool available: CacheData.systemColorScheme >= 0
 
     readonly property bool systemPrefersLight: available && systemColorScheme !== 1
 
@@ -21,8 +22,11 @@ Singleton {
     function _apply(data) {
         if (!data)
             return;
-        available = data.available === true;
-        systemColorScheme = data.colorScheme || 0;
+        const nextAvailable = data.available === true;
+        const nextScheme = data.colorScheme || 0;
+        available = nextAvailable;
+        systemColorScheme = nextScheme;
+        CacheData.systemColorScheme = nextAvailable ? nextScheme : -1;
     }
 
     function _applyIconTheme(data) {

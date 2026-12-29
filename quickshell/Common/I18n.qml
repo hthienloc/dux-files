@@ -49,6 +49,8 @@ Singleton {
         }
     }
 
+    property var _memo: ({})
+
     FolderListModel {
         id: dir
         folder: root.translationsFolder
@@ -81,6 +83,7 @@ Singleton {
         onLoaded: {
             try {
                 root.translations = JSON.parse(text());
+                root._memo = ({});
                 root.translationsLoaded = true;
                 root.log.info(`Loaded translations for '${root._resolvedLocale}' (${Object.keys(root.translations).length} contexts)`);
             } catch (e) {
@@ -103,6 +106,7 @@ Singleton {
         onLoaded: {
             try {
                 root.commonTranslations = JSON.parse(text());
+                root._memo = ({});
                 root.commonTranslationsLoaded = true;
                 root.log.info(`Loaded DCommon translations (${Object.keys(root.commonTranslations).length} contexts)`);
             } catch (e) {
@@ -145,6 +149,7 @@ Singleton {
     function useLocale(localeTag, fileUrl) {
         _resolvedLocale = localeTag || "en";
         _selectedPath = fileUrl;
+        _memo = ({});
         translationsLoaded = false;
         translations = ({});
         log.info(`Using locale '${localeTag}' from ${fileUrl}`);
@@ -152,6 +157,7 @@ Singleton {
 
     function _fallbackToEnglish() {
         _selectedPath = "";
+        _memo = ({});
         translationsLoaded = false;
         translations = ({});
     }
@@ -169,11 +175,13 @@ Singleton {
             const path = commonTranslationsFolder + "/" + _candidates[i] + ".json";
             if (path === _commonSelectedPath)
                 return;
+            _memo = ({});
             commonTranslationsLoaded = false;
             commonTranslations = ({});
             _commonSelectedPath = path;
             return;
         }
+        _memo = ({});
         commonTranslationsLoaded = false;
         commonTranslations = ({});
         _commonSelectedPath = "";
@@ -193,16 +201,27 @@ Singleton {
     }
 
     function tr(term, context) {
+        const ctx = context || term;
+        const cacheKey = ctx + "\u0000" + term;
+        const ready = translationsLoaded || commonTranslationsLoaded;
+        if (ready && Object.prototype.hasOwnProperty.call(_memo, cacheKey))
+            return _memo[cacheKey];
         if (translationsLoaded) {
             const hit = _lookup(translations, term, context);
-            if (hit)
+            if (hit) {
+                _memo[cacheKey] = hit;
                 return hit;
+            }
         }
         if (commonTranslationsLoaded) {
             const hit = _lookup(commonTranslations, term, context);
-            if (hit)
+            if (hit) {
+                _memo[cacheKey] = hit;
                 return hit;
+            }
         }
+        if (ready)
+            _memo[cacheKey] = term;
         return term;
     }
 }

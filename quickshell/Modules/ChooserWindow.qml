@@ -78,19 +78,20 @@ FloatingWindow {
     property string sortKey: SettingsData.defaultSort
     property bool sortDescending: SettingsData.defaultSortDescending
     property string viewMode: SettingsData.defaultView
-    property bool previewOpen: true
+    property bool previewOpen: false
     property bool sidebarShown: true
     property string errorText: ""
     property string overwriteTarget: ""
     property var pendingTargets: []
     property bool settled: false
     property bool restoring: false
+    property bool _jobDialogsLoaded: FileOpsService.jobs.length > 0
 
     readonly property bool compact: width < FilesMetrics.sidebarOverlayBreakpoint
     readonly property bool sidebarDocked: sidebarShown && !compact
     readonly property bool previewShown: previewOpen && !compact
     readonly property bool textEditing: surface.focusItem instanceof TextInput || surface.focusItem instanceof TextEdit
-    readonly property bool dialogOpen: overwriteDialog.visible || connectDialog.visible || unlockDialog.visible || conflictDialog.visible || errorDialog.visible || credentialDialog.visible || paneActions.trashDialogOpen
+    readonly property bool dialogOpen: (overwriteDialogLoader.item?.visible ?? false) || (connectDialogLoader.item?.visible ?? false) || (unlockDialogLoader.item?.visible ?? false) || (conflictDialogLoader.item?.visible ?? false) || (errorDialogLoader.item?.visible ?? false) || (credentialDialogLoader.item?.visible ?? false) || paneActions.trashDialogOpen
 
     appId: "dev.duxlabs.files.chooser"
     title: (request?.title ?? "") !== "" ? request.title : defaultTitle
@@ -109,12 +110,44 @@ FloatingWindow {
         blurWidth: window.width
         blurHeight: window.height
     }
-    Component.onCompleted: start()
+    Component.onCompleted: {
+        if (request)
+            start();
+        else
+            restoreSettings();
+    }
     Component.onDestruction: FileOpsService.forget(opScope)
 
-    function start() {
-        if (!request)
-            return;
+    Connections {
+        target: FileOpsService
+
+        function onJobsChanged() {
+            if (FileOpsService.jobs.length > 0)
+                window._jobDialogsLoaded = true;
+        }
+    }
+
+    function openOverwrite() {
+        overwriteDialogLoader.active = true;
+        overwriteDialogLoader.item?.open();
+    }
+
+    function askConnect() {
+        connectDialogLoader.active = true;
+        connectDialogLoader.item?.ask();
+    }
+
+    function showConnectFailure(uri, result) {
+        connectDialogLoader.active = true;
+        connectDialogLoader.item?.showFailure(uri, result);
+    }
+
+    function askUnlock(device) {
+        unlockDialogLoader.active = true;
+        unlockDialogLoader.item?.ask(device);
+    }
+
+    function restoreSettings() {
         const saved = FileBrowserSettings.load("chooser");
         restoring = true;
         viewMode = saved.viewMode || SettingsData.defaultView;
@@ -124,6 +157,17 @@ FloatingWindow {
         sidebarShown = saved.showSidebar;
         previewOpen = saved.showPreview;
         restoring = false;
+        return saved;
+    }
+
+    function start() {
+        if (!request)
+            return;
+        settled = false;
+        errorText = "";
+        overwriteTarget = "";
+        pendingTargets = [];
+        const saved = restoreSettings();
         filterIndex = request.currentFilter >= 0 ? request.currentFilter : (filters.length > 0 ? 0 : -1);
         const values = ({});
         for (const choice of choices)
@@ -139,7 +183,10 @@ FloatingWindow {
         const file = request.currentFile ?? "";
         const folder = request.currentFolder ?? "";
         if (file !== "") {
+            const reqId = requestId;
             DirectoryService.stat(file, result => {
+                if (reqId !== window.requestId)
+                    return;
                 if (result.error || result.entry?.isDir) {
                     pane.navigate(folder || fallback);
                     return;
@@ -324,7 +371,7 @@ FloatingWindow {
                 return;
             }
             window.overwriteTarget = target;
-            overwriteDialog.open();
+            window.openOverwrite();
         });
     }
 
@@ -341,7 +388,7 @@ FloatingWindow {
             }
             window.pendingTargets = targets;
             window.overwriteTarget = entries.map(entry => FilePaths.baseName(entry.path)).join(", ");
-            overwriteDialog.open();
+            window.openOverwrite();
         });
     }
 
@@ -482,8 +529,8 @@ FloatingWindow {
                 currentPath: pane.path
                 onNavigateRequested: path => pane.navigate(path)
                 onTabRequested: path => pane.navigate(path)
-                onUnlockRequested: device => unlockDialog.ask(device)
-                onConnectRequested: connectDialog.ask()
+                onUnlockRequested: device => window.askUnlock(device)
+                onConnectRequested: window.askConnect()
                 onLeaveRequested: pane.focusBody()
             }
         }
@@ -606,8 +653,8 @@ FloatingWindow {
                     onSortRequested: key => window.setSort(key)
                     onPreviewToggleRequested: window.setPreviewOpen(!window.previewOpen)
                     onPreviewKeyRequested: (action, step) => previewDrawer.handleKey(action, step)
-                    onServerDialogRequested: connectDialog.ask()
-                    onConnectFailed: (uri, result) => connectDialog.showFailure(uri, result)
+                    onServerDialogRequested: window.askConnect()
+                    onConnectFailed: (uri, result) => window.showConnectFailure(uri, result)
                     onFilterRequested: text => topbar.openFilter(text)
                     onFilterFocusRequested: topbar.focusFilter()
                     onPathChanged: {
@@ -904,16 +951,19 @@ FloatingWindow {
             }
         }
 
-        ConfirmDialog {
-            id: overwriteDialog
+        Loader {
+            id: overwriteDialogLoader
 
-            title: I18n.tr("This item already exists", "file conflict dialog header")
-            message: window.savingFiles ? I18n.tr("%1 already exist in this folder. Do you want to overwrite them?", "file chooser overwrite dialog message, %1 lists the file names").arg(window.overwriteTarget) : I18n.tr("%1 already exists in this folder.", "file conflict dialog explanation").arg(FilePaths.baseName(window.overwriteTarget))
-            confirmText: I18n.tr("Replace", "file conflict dialog button to overwrite the existing item")
-            onConfirmed: window.confirmOverwrite()
-            onClosed: {
-                if (!window.settled)
-                    window.focusStart();
+            active: false
+            sourceComponent: ConfirmDialog {
+                title: I18n.tr("This item already exists", "file conflict dialog header")
+                message: window.savingFiles ? I18n.tr("%1 already exist in this folder. Do you want to overwrite them?", "file chooser overwrite dialog message, %1 lists the file names").arg(window.overwriteTarget) : I18n.tr("%1 already exists in this folder.", "file conflict dialog explanation").arg(FilePaths.baseName(window.overwriteTarget))
+                confirmText: I18n.tr("Replace", "file conflict dialog button to overwrite the existing item")
+                onConfirmed: window.confirmOverwrite()
+                onClosed: {
+                    if (window.request && !window.settled)
+                        window.focusStart();
+                }
             }
         }
 
@@ -930,8 +980,11 @@ FloatingWindow {
             active: surface.Window.active
         }
 
-        CredentialDialog {
-            id: credentialDialog
+        Loader {
+            id: credentialDialogLoader
+
+            active: false
+            sourceComponent: CredentialDialog {}
         }
 
         Connections {
@@ -939,35 +992,48 @@ FloatingWindow {
             enabled: surface.Window.active
 
             function onAskRequested(ask) {
-                credentialDialog.present(ask);
+                credentialDialogLoader.active = true;
+                credentialDialogLoader.item?.present(ask);
             }
         }
 
-        ConnectServerDialog {
-            id: connectDialog
+        Loader {
+            id: connectDialogLoader
 
-            onConnected: path => pane.navigate(path)
-        }
-
-        UnlockDialog {
-            id: unlockDialog
-
-            onUnlocked: mountPoint => {
-                if (mountPoint !== "")
-                    pane.navigate(mountPoint);
+            active: false
+            sourceComponent: ConnectServerDialog {
+                onConnected: path => pane.navigate(path)
             }
         }
 
-        ConflictDialog {
-            id: conflictDialog
+        Loader {
+            id: unlockDialogLoader
 
-            opScope: window.opScope
+            active: false
+            sourceComponent: UnlockDialog {
+                onUnlocked: mountPoint => {
+                    if (mountPoint !== "")
+                        pane.navigate(mountPoint);
+                }
+            }
         }
 
-        OperationErrorDialog {
-            id: errorDialog
+        Loader {
+            id: conflictDialogLoader
 
-            opScope: window.opScope
+            active: window._jobDialogsLoaded
+            sourceComponent: ConflictDialog {
+                opScope: window.opScope
+            }
+        }
+
+        Loader {
+            id: errorDialogLoader
+
+            active: window._jobDialogsLoaded
+            sourceComponent: OperationErrorDialog {
+                opScope: window.opScope
+            }
         }
 
         Toast {

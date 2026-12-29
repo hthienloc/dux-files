@@ -12,6 +12,8 @@ Singleton {
     property var userDirs: []
     property var _watchTopics: ({})
     property var _searchTopics: ({})
+    property var _pendingStats: ({})
+    property bool _userDirsInFlight: false
     readonly property var _eventHandler: data => root.watchEvent(data)
     readonly property var _searchHandler: data => root._onSearchEvent(data)
     readonly property var _sizeHandler: data => root.sizeEvent(data)
@@ -23,7 +25,11 @@ Singleton {
     readonly property string templatesDir: userDirs.find(dir => dir.key === "templates")?.path ?? ""
 
     function refreshUserDirs() {
+        if (_userDirsInFlight)
+            return;
+        _userDirsInFlight = true;
         DuxFilesService.call("files.userDirs", {}, result => {
+            root._userDirsInFlight = false;
             if (result.error)
                 return;
             root.userDirs = result.dirs || [];
@@ -75,9 +81,25 @@ Singleton {
     }
 
     function stat(path, callback) {
+        if (!callback) {
+            DuxFilesService.call("files.stat", {
+                "path": path
+            }, null);
+            return;
+        }
+        if (Object.prototype.hasOwnProperty.call(_pendingStats, path)) {
+            _pendingStats[path].push(callback);
+            return;
+        }
+        _pendingStats[path] = [callback];
         DuxFilesService.call("files.stat", {
             "path": path
-        }, callback);
+        }, result => {
+            const callbacks = root._pendingStats[path] || [];
+            delete root._pendingStats[path];
+            for (const cb of callbacks)
+                cb(result);
+        });
     }
 
     function preview(path, maxBytes, callback) {

@@ -27,5 +27,12 @@ OverlayDialog {
 
     closeEnabled: false
     cancelAction: () => root.answer("cancel")
+    Component.onCompleted: {
+        if (prompt)
+            Qt.callLater(() => {
+                if (prompt)
+                    open();
+            });
+    }
     onPromptChanged: prompt ? open() : close()
 }

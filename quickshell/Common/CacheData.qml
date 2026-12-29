@@ -11,6 +11,7 @@ Singleton {
     property alias fileBrowserSettings: adapter.fileBrowserSettings
     property alias previewWidth: adapter.previewWidth
     property alias sidebarWidths: adapter.sidebarWidths
+    property alias systemColorScheme: adapter.systemColorScheme
 
     function saveCache() {
         store.save();
@@ -34,6 +35,7 @@ Singleton {
             property var fileBrowserSettings: ({})
             property int previewWidth: 0
             property var sidebarWidths: ({})
+            property int systemColorScheme: -1
         }
     }
 }
