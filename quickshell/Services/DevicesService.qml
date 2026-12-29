@@ -15,9 +15,7 @@ Singleton {
     property string reason: ""
     property var usage: ({})
     property var _mountedPaths: []
-    property real _usageAt: 0
     property bool _usageInFlight: false
-    property int _usageSeq: 0
 
     readonly property var systemDevice: devices.find(device => device.system) ?? null
 
@@ -28,10 +26,7 @@ Singleton {
         transport: root.transport
         topic: "devices"
         handler: data => root._onEvent(data)
-        onConnected: {
-            root._usageAt = 0;
-            root.refresh();
-        }
+        onConnected: root.refresh()
     }
 
     function refresh() {
@@ -43,23 +38,19 @@ Singleton {
     }
 
     function refreshUsage(force) {
-        if (force !== true && (devices.length === 0 || _usageInFlight || (_usageAt > 0 && Date.now() - _usageAt < 3000)))
+        if (force !== true && (devices.length === 0 || _usageInFlight))
             return;
         const paths = _mountPoints(devices);
         if (!paths.includes("/"))
             paths.unshift("/");
-        const seq = ++_usageSeq;
         _usageInFlight = true;
         transport.call("devices.usage", {
             "paths": paths,
             "force": force === true
         }, result => {
-            if (seq !== root._usageSeq)
-                return;
             root._usageInFlight = false;
             if (result.error)
                 return;
-            root._usageAt = Date.now();
             const next = ({});
             for (const entry of result.usage || [])
                 next[entry.mountPoint] = entry;
@@ -130,14 +121,11 @@ Singleton {
         const nextDevices = data.devices || [];
         const previousMounts = _mountedPaths;
         const currentMounts = isAvailable ? _mountPoints(nextDevices) : [];
-        const mountsChanged = previousMounts.length !== currentMounts.length || currentMounts.some(path => !previousMounts.includes(path));
         available = isAvailable;
         reason = data.reason || "";
         devices = nextDevices;
         if (isAvailable)
             _mountedPaths = currentMounts;
-        if (mountsChanged)
-            _usageAt = 0;
         refreshUsage(false);
         if (isAvailable) {
             const removed = previousMounts.filter(path => !currentMounts.includes(path));
