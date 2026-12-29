@@ -11,6 +11,7 @@ Singleton {
     property var transport: DuxFilesService
 
     property bool loaded: false
+    property bool _refreshing: false
     property bool sandboxed: false
     property string appId: ""
     property bool hostFilesystem: true
@@ -36,7 +37,14 @@ Singleton {
     }
 
     function refresh() {
-        transport.call("system.capabilities", null, result => {
+        if (_refreshing || !transport.connected)
+            return;
+        const reqTransport = transport;
+        _refreshing = true;
+        reqTransport.call("system.capabilities", null, result => {
+            if (root.transport !== reqTransport)
+                return;
+            root._refreshing = false;
             if (result.error)
                 return;
             root._apply(result);
@@ -60,6 +68,7 @@ Singleton {
     }
 
     onTransportChanged: {
+        _refreshing = false;
         if (transport.connected)
             refresh();
     }

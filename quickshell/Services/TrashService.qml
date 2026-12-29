@@ -14,6 +14,7 @@ Singleton {
     property string filesPath: localFilesPath()
     property int count: 0
     property string stamp: ""
+    property bool _checkInFlight: false
 
     signal changed
 
@@ -75,9 +76,11 @@ Singleton {
     }
 
     function _check() {
-        if (!DuxFilesService.connected)
+        if (!DuxFilesService.connected || _checkInFlight)
             return;
+        _checkInFlight = true;
         DuxFilesService.call("trash.count", {}, result => {
+            root._checkInFlight = false;
             if (result.error)
                 return;
             root.count = result.count ?? 0;

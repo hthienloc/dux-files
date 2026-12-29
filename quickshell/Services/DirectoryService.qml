@@ -12,6 +12,7 @@ Singleton {
     property var userDirs: []
     property var _watchTopics: ({})
     property var _searchTopics: ({})
+    property bool _userDirsInFlight: false
     readonly property var _eventHandler: data => root.watchEvent(data)
     readonly property var _searchHandler: data => root._onSearchEvent(data)
     readonly property var _sizeHandler: data => root.sizeEvent(data)
@@ -23,7 +24,11 @@ Singleton {
     readonly property string templatesDir: userDirs.find(dir => dir.key === "templates")?.path ?? ""
 
     function refreshUserDirs() {
+        if (_userDirsInFlight)
+            return;
+        _userDirsInFlight = true;
         DuxFilesService.call("files.userDirs", {}, result => {
+            root._userDirsInFlight = false;
             if (result.error)
                 return;
             root.userDirs = result.dirs || [];

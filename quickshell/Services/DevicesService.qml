@@ -15,6 +15,7 @@ Singleton {
     property string reason: ""
     property var usage: ({})
     property var _mountedPaths: []
+    property bool _usageInFlight: false
 
     readonly property var systemDevice: devices.find(device => device.system) ?? null
 
@@ -37,13 +38,17 @@ Singleton {
     }
 
     function refreshUsage(force) {
+        if (force !== true && (devices.length === 0 || _usageInFlight))
+            return;
         const paths = _mountPoints(devices);
         if (!paths.includes("/"))
             paths.unshift("/");
+        _usageInFlight = true;
         transport.call("devices.usage", {
             "paths": paths,
             "force": force === true
         }, result => {
+            root._usageInFlight = false;
             if (result.error)
                 return;
             const next = ({});
